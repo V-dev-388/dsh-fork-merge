@@ -1,0 +1,13 @@
+# Dependencies
+node_modules/
+pnpm-lock.yaml
+
+# Local merge packets (drafts are workspace state, never published)
+.dsh/
+
+# OS / editor noise
+.DS_Store
+*.log
+*.swp
+.idea/
+.vscode/

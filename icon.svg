@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fork merge">
+  <rect width="64" height="64" rx="14" fill="#13202b"/>
+  <path d="M20 14v10c0 5.5 4.5 10 10 10h4" fill="none" stroke="#67d3c4" stroke-width="4" stroke-linecap="round"/>
+  <path d="M44 14v10c0 5.5-4.5 10-10 10h-4" fill="none" stroke="#7aa7ff" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="20" cy="14" r="4" fill="#67d3c4"/>
+  <circle cx="44" cy="14" r="4" fill="#7aa7ff"/>
+  <path d="M32 34v16" fill="none" stroke="#f2f6f8" stroke-width="4" stroke-linecap="round"/>
+  <path d="M24 43l8 8 8-8" fill="none" stroke="#f2f6f8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

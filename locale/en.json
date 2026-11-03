@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Fork Merge",
+    "description": "Turns a forked session's work into a reviewed merge packet, injects it back, replaces model-visible ranges, and records human conflict arbitration."
+  }
+}
