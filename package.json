@@ -8,7 +8,8 @@
   "exports": {
     ".": "./index.js",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.svg"
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
   },
   "files": [
     "README.md",
@@ -30,7 +31,7 @@
     }
   },
   "scripts": {
-    "test": "node --test 'test/*.test.js'"
+    "test": "node --test test/core.test.js test/commands.test.js"
   },
   "repository": {
     "type": "git",

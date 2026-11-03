@@ -16,6 +16,7 @@ import {
   createPacket,
   normalizePacket,
   packetStaleness,
+  renderConflicts,
   renderPacket,
   renderPacketFile,
 } from '../lib/packet.js'
@@ -625,4 +626,37 @@ test('deliveryStaleness detects branch and parent drift', () => {
   const packet = makePacket()
   assert.equal(deliveryStaleness(packet, { branchSeq: packet.sourceThroughSeq, parentCursor: packet.targetThroughSeq }).stale, false)
   assert.equal(deliveryStaleness(packet, { branchSeq: packet.sourceThroughSeq + 2, parentCursor: packet.targetThroughSeq }).stale, true)
+})
+
+test('conflict resolution rejects a key the packet does not contain', () => {
+  const packet = { claims: [{ key: 'parser.api', parentValue: 'old', branchValue: 'new', conflict: true }] }
+  assert.throws(
+    () => applyResolution(packet, 'totally.bogus.key', 'parent'),
+    (error) => error.code === 'conflict/unknown-key',
+    'an unknown key must not silently succeed',
+  )
+})
+
+test('resolved conflicts render as authoritative instead of pending', () => {
+  const pendingOnly = renderConflicts([{ key: 'k', parentValue: 'old', branchValue: 'new', conflict: true }])
+  assert.match(pendingOnly, /未裁决前不要自行采用任一值/u)
+
+  const resolved = renderConflicts([
+    { key: 'k', parentValue: 'old', branchValue: 'new', conflict: true, resolvedValue: 'new', resolution: 'branch' },
+  ])
+  assert.match(resolved, /已裁决/u)
+  assert.match(resolved, /采用「new」/u)
+  assert.match(resolved, /来源：分支/u)
+  assert.equal(resolved.includes('未裁决前不要自行采用任一值'), false)
+})
+
+test('a packet with both resolved and pending claims renders both sections', () => {
+  const body = renderConflicts([
+    { key: 'done', parentValue: 'a', branchValue: 'b', conflict: true, resolvedValue: 'b', resolution: 'branch' },
+    { key: 'open', parentValue: 'c', branchValue: 'd', conflict: true },
+  ])
+  assert.match(body, /已裁决/u)
+  assert.match(body, /需人工裁决/u)
+  assert.match(body, /采用「b」/u)
+  assert.match(body, /\*\*open\*\*/u)
 })

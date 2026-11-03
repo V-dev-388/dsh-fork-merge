@@ -34,8 +34,8 @@ That human gate is intentional; see [Design tradeoffs](#design-tradeoffs).
 | Optional model summary | Only `/merge --summary` spends one model call for semantic conclusions; on failure it falls back to the deterministic body instead of failing |
 | Human-gated injection | `/merge-confirm` is the only injection path; the agent has no tool that could approve on your behalf |
 | Surface replacement | `/merge-replace` swaps a model-visible history range for the packet; **the event log and your transcript stay untouched** |
-| L2 conflict arbitration | Detects when branch and parent assert different values for the same key, and records the human's ruling |
-| Idempotent / staleness-guarded | Message id is fixed at `dsh-fork-merge:<requestId>`; branch or parent drift makes the draft stale and refuses confirmation |
+| L2 conflict arbitration | Under `--summary`, the model flags where branch and parent assert different values for the same fact; the plugin blocks confirmation until a human rules, records the ruling, and writes the chosen value into the injected body |
+| Idempotent / staleness-guarded | Injection message id is fixed at `dsh-fork-merge:<requestId>` (`…:replace` for replacement delivery); branch or parent drift makes the draft stale and refuses confirmation |
 | Reversible | Pending packets are removed from the inbox; consumed ones get a revocation notice (revocation is terminal) |
 
 ## Commands
@@ -52,7 +52,7 @@ All commands run in the **target parent session**:
 | `/merge-cancel <id>` | Cancel a draft that was never injected |
 | `/merge-undo <id>` | Remove a pending packet, or append a revocation notice after it was consumed |
 | `/merge-replace <id> <start-seq> <end-seq>` | Replace an explicit model-surface range with the packet. Log untouched |
-| `/merge-resolve <id> <key> <parent\|branch\|both\|custom> [value]` | Record the human arbitration for a detected L2 conflict |
+| `/merge-resolve <id> <key> <parent\|branch\|both\|custom> [value]` | Rule on an L2 conflict flagged by `--summary`; the ruling is written into the body injected afterwards |
 
 Packets are stored in `<workspace>/.dsh/merge-packets/<request-id>/`:
 
@@ -62,7 +62,9 @@ Packets are stored in `<workspace>/.dsh/merge-packets/<request-id>/`:
 
 ## Install
 
-Requirements: DSH `0.2.1-rc.5` (strict `engines.dsh` match), Node `>=22.19.0`, pnpm.
+Requirements: a **Web or Desktop profile**, DSH `0.2.1-rc.5`, Node `>=22.19.0`, pnpm.
+
+> ⚠️ **Web / Desktop profile is required.** The plugin depends on the `sessionController` service, which `dsh-web-app` provides; `headless` / `acp` / `sdk` profiles do not have it. When a Cordis `inject` is unsatisfied the plugin **neither activates nor reports an error** — after installing you would see no `/merge*` commands at all, with no diagnostic.
 
 **Option 1: install from a local checkout (recommended; not published to npm)**
 
@@ -79,7 +81,7 @@ dsh plugin --profile <your-profile> add /absolute/path/to/dsh-fork-merge
 plugin_manager install_bundle, target = absolute path to this checkout
 ```
 
-**Upgrading / moving machines**: set `engines.dsh` in `package.json` to exactly the running app version, then reinstall. On a mismatch DSH skips the bundle and reports it in `skippedBundles` at startup rather than loading it silently.
+**Upgrading / moving machines**: `engines.dsh` is an **exact pin** (currently `0.2.1-rc.5`). After a DSH upgrade this plugin **fails passively** — the bundle is skipped and only one `skippedBundles` line reaches stderr, with nothing shown in the GUI. At that point set `engines.dsh` in `package.json` to exactly the running app version and reinstall; if you have confirmed compatibility you can instead grant an exemption for that exact version pair with `dsh plugin allow-version`.
 
 ## Configuration
 
@@ -100,6 +102,8 @@ Conventions worth knowing:
 
 **Why no event-level true merge?** There is no API (`mergeSession` / `importEvents` / `adoptEvents` all have zero hits), fork children inherit the parent's seq space with no renumbering utility, and hand-rolled renumbering risks corrupting session files. Poor return on effort; explicitly out of scope.
 
+**Why is `engines.dsh` pinned exactly?** The plugin uses DSH internals (the Surface layer, `agent.inject()`, the v4 message format), which are not a stable public API. Widening it to a range would promise compatibility with versions nobody tested — and the failure mode is silent (the bundle is skipped, with one stderr line). An exact pin plus one explicit edit per upgrade beats pretending to be compatible.
+
 ## Verified boundaries
 
 These were established by testing against a running DSH, not inferred:
@@ -107,7 +111,7 @@ These were established by testing against a running DSH, not inferred:
 | Item | Result |
 |---|---|
 | Can a plugin issue `surfaceOp: 'replace'`? | ✅ Yes. Commits, `replaceGeneration` +1, original events remain in the log |
-| Second replace of the same range | ❌ Refused (`start seq N not found in surface`) |
+| Second replace of the same range | ❌ Refused. The plugin raises `surface/range-absent` first (`The selected range is no longer on the model surface…`); DSH itself refuses it too, even if the plugin check is bypassed |
 | Replacing the system head (node 0) | ❌ Refused; protected |
 | v4 message with `source.kind: 'plugin'` | ❌ Refused. Requires a producer-owned kind (this plugin uses `dsh-fork-merge`); otherwise injection succeeds and the *next* model request fails |
 | `agent.inject()` granularity | Writes only `agent/inbox/spliced`; becomes `user/message` on the next admitted step. "Injected" ≠ "well-formed" |
@@ -120,12 +124,12 @@ These were established by testing against a running DSH, not inferred:
 ```bash
 git clone https://github.com/V-dev-388/dsh-fork-merge.git
 cd dsh-fork-merge
-npm test          # 54 tests, zero third-party dependencies (node --test)
+npm test          # 57 tests, zero third-party dependencies (node --test)
 node --check index.js
 ```
 
 - **Host-only, zero runtime dependencies**: Node built-ins and public Host services only; no third-party imports.
-- Test coverage: evidence projection and path filtering, packet normalization and section-budgeted rendering, staleness detection, delivery idempotency and revocation, the four Surface replace guards, the L2 conflict gate, and the full command flow against a fake Host context.
+- Test coverage: evidence projection and path filtering, packet normalization and section-budgeted rendering, staleness detection, delivery idempotency and revocation, Surface replace range resolution and system head protection, the L2 conflict gate and delivery of the ruling, and the full command flow against a fake Host context (including `/merge-replace` end to end).
 
 Source layout:
 

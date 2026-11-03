@@ -37,6 +37,24 @@ function fakeHost(options = {}) {
       header: { cwd: options.workspace ?? '/tmp/merge-test' },
       snapshotEvents: () => sessionEvents,
       requestHeader: () => options.requestHeader ?? { config: { provider: 'p', model: 'm' } },
+      // Surface model view. Node seqs are the message ids the replace command
+      // addresses; `append` records the replacement so tests can assert on it.
+      surface: {
+        nodes: options.surfaceNodes ?? [1, 2, 3],
+        replaceGeneration: 0,
+      },
+      append(type, message, extra = {}) {
+        const seq = sessionEvents.length
+        sessionEvents.push({ type, seq, time: Date.now(), data: message })
+        if (extra.surfaceOp?.op === 'replace') {
+          const kept = this.surface.nodes.filter(
+            (seqValue) => seqValue < extra.surfaceOp.startSeq || seqValue > extra.surfaceOp.endSeq,
+          )
+          this.surface.nodes = [...kept, seq]
+          this.surface.replaceGeneration += 1
+        }
+        return { seq }
+      },
     },
     inbox: {
       nextStep: [],
@@ -131,10 +149,19 @@ function requestIdOf(text) {
   return match[0]
 }
 
-test('all six commands are registered', () => {
+test('all eight commands are registered', () => {
   const host = fakeHost()
   registerMergeCommands(host.ctx)
-  for (const name of ['merge', 'merge-confirm', 'merge-redraft', 'merge-status', 'merge-cancel', 'merge-undo']) {
+  for (const name of [
+    'merge',
+    'merge-confirm',
+    'merge-redraft',
+    'merge-status',
+    'merge-cancel',
+    'merge-undo',
+    'merge-replace',
+    'merge-resolve',
+  ]) {
     assert.ok(host.commands.has(name), name)
   }
 })
@@ -297,6 +324,81 @@ test('merge-resolve records human arbitration and unblocks confirm', async () =>
     assert.equal(resolved.kind, 'success', resolved.text)
     const confirmed = await run(host, 'merge-confirm', requestId)
     assert.equal(confirmed.kind, 'success', confirmed.text)
+  } finally {
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+test('the arbitrated value actually reaches the injected body', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'fork-merge-'))
+  try {
+    const host = fakeHost({ workspace })
+    registerMergeCommands(host.ctx)
+    const drafted = await run(host, 'merge', 'session-branch')
+    const requestId = requestIdOf(drafted.text)
+    const { readPacket, writePacket } = await import('../lib/store.js')
+    const { renderPacketFile } = await import('../lib/packet.js')
+    const stored = await readPacket(workspace, requestId)
+    stored.packet.claims = [
+      { key: 'parser.api', parentValue: 'old', branchValue: 'new', conflict: true },
+    ]
+    await writePacket(workspace, stored.packet, {
+      toolCalls: [], files: [], commands: [], assistantTexts: [], userTexts: [], errors: [], eventCount: 0, lastSeq: -1,
+    }, renderPacketFile)
+
+    const resolved = await run(host, 'merge-resolve', `${requestId} parser.api branch`)
+    assert.equal(resolved.kind, 'success', resolved.text)
+    const confirmed = await run(host, 'merge-confirm', requestId)
+    assert.equal(confirmed.kind, 'success', confirmed.text)
+
+    const body = host.injected.at(-1).content[0].text
+    assert.match(body, /已裁决/, 'resolved claims get their own section')
+    assert.match(body, /采用「new」/, 'the chosen value is what the model is told to use')
+    assert.match(body, /来源：分支/, 'the provenance of the ruling is recorded')
+    assert.equal(body.includes('未裁决前不要自行采用任一值'), false, 'a resolved claim must not still read as pending')
+  } finally {
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+test('merge-replace commits a surface replacement and records the delivered range', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'fork-merge-'))
+  try {
+    const host = fakeHost({ workspace })
+    registerMergeCommands(host.ctx)
+    const drafted = await run(host, 'merge', 'session-branch')
+    const requestId = requestIdOf(drafted.text)
+
+    const before = host.agent.session.surface.nodes.length
+    const replaced = await run(host, 'merge-replace', `${requestId} 2 3`)
+    assert.equal(replaced.kind, 'success', replaced.text)
+
+    const { readPacket } = await import('../lib/store.js')
+    const stored = await readPacket(workspace, requestId)
+    assert.equal(stored.packet.delivery.state, 'delivered')
+    assert.equal(stored.packet.delivery.messageId, `dsh-fork-merge:${requestId}:replace`)
+    assert.deepEqual(stored.packet.delivery.surfaceRange, { startSeq: 2, endSeq: 3 })
+    assert.equal(typeof stored.packet.delivery.replacementSeq, 'number')
+
+    // Nodes 2 and 3 are shadowed by one replacement node.
+    assert.equal(host.agent.session.surface.nodes.length, before - 1)
+    assert.equal(host.agent.session.surface.replaceGeneration, 1)
+  } finally {
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+test('merge-replace refuses a range that is not currently in the surface', async () => {
+  const workspace = await mkdtemp(join(tmpdir(), 'fork-merge-'))
+  try {
+    const host = fakeHost({ workspace })
+    registerMergeCommands(host.ctx)
+    const drafted = await run(host, 'merge', 'session-branch')
+    const requestId = requestIdOf(drafted.text)
+
+    const missing = await run(host, 'merge-replace', `${requestId} 90 91`)
+    assert.equal(missing.kind, 'error', missing.text)
+    assert.equal(host.agent.session.surface.replaceGeneration, 0, 'a refused replace must not touch the surface')
   } finally {
     await rm(workspace, { recursive: true, force: true })
   }

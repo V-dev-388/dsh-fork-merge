@@ -34,8 +34,8 @@ DSH Desktop 支持会话分叉：从一个对话分出两条，各自往下跑�
 | 可选模型摘要 | `/merge --summary` 才花一次模型调用写语义结论；失败自动回落确定性草稿，不阻塞 |
 | 人工确认注入 | `/merge-confirm` 是唯一的注入入口；模型没有对应工具，不能替你批准 |
 | Surface 替换 | `/merge-replace` 用收束包替换模型可见的历史区间；**事件日志和用户 transcript 不变** |
-| L2 冲突裁决 | 分支与主会话对同一件事给出不同结论时，插件检测并记录人工裁决 |
-| 幂等 / 过期保护 | 消息 id 固定为 `dsh-fork-merge:<requestId>`，重试天然幂等；分支或主会话有新增则判过期拒绝 |
+| L2 冲突裁决 | `--summary` 时由模型标出分支与主会话对同一事实的不同取值；插件拦截未裁决的确认、记录人工裁决，并把裁决结果写进注入正文 |
+| 幂等 / 过期保护 | 注入消息 id 固定为 `dsh-fork-merge:<requestId>`（替换投递为 `…:replace`），重试天然幂等；分支或主会话有新增则判过期拒绝 |
 | 可撤回 | 待投递的从 inbox 移除；已消费的追加撤回说明（撤回是终态） |
 
 ## 命令
@@ -52,7 +52,7 @@ DSH Desktop 支持会话分叉：从一个对话分出两条，各自往下跑�
 | `/merge-cancel <id>` | 取消从未投递的草稿 |
 | `/merge-undo <id>` | 待处理则移除；已消费则追加撤回说明 |
 | `/merge-replace <id> <start-seq> <end-seq>` | 用收束包替换模型视图区间（人工指定；日志不动） |
-| `/merge-resolve <id> <key> <parent\|branch\|both\|custom> [value]` | 裁决检测到的 L2 冲突 |
+| `/merge-resolve <id> <key> <parent\|branch\|both\|custom> [value]` | 裁决 `--summary` 标出的 L2 冲突；裁决结果会写进之后注入的正文 |
 
 产物落在 `<工作区>/.dsh/merge-packets/<request-id>/`：
 
@@ -62,7 +62,9 @@ DSH Desktop 支持会话分叉：从一个对话分出两条，各自往下跑�
 
 ## 安装
 
-要求：DSH `0.2.1-rc.5`（`engines.dsh` 严格匹配）、Node `>=22.19.0`、pnpm。
+要求：**Web 或 Desktop profile**、DSH `0.2.1-rc.5`、Node `>=22.19.0`、pnpm。
+
+> ⚠️ **必须用 Web / Desktop profile。** 插件依赖 `sessionController` 服务，而它由 `dsh-web-app` 提供；`headless` / `acp` / `sdk` 等 profile 没有这个服务。Cordis 的 `inject` 不满足时插件**不激活也不报错**——装完你会看不到任何 `/merge*` 命令，且没有任何错误提示。
 
 **方式一：从本地目录装（推荐，当前未发布到 npm）**
 
@@ -79,7 +81,7 @@ dsh plugin --profile <你的 profile 名> add /绝对路径/dsh-fork-merge
 plugin_manager install_bundle，target 指向本仓库的绝对路径
 ```
 
-**升级 / 换机**：改 `package.json` 的 `engines.dsh` 与 app 版本严格一致，再重新安装。版本不匹配时 DSH 会跳过该 bundle 并在启动时打印 `skippedBundles`，不会静默加载。
+**升级 / 换机**：`engines.dsh` 是**精确锁**（当前 `0.2.1-rc.5`）。DSH 升级后这个插件会**被动失效**——bundle 被跳过，只在启动时往 stderr 打一行 `skippedBundles`，GUI 里看不到任何提示。届时改 `package.json` 的 `engines.dsh` 与 app 版本严格一致再重新安装；若确认兼容，也可用 `dsh plugin allow-version` 给这个精确版本对开豁免。
 
 ## 配置
 
@@ -100,6 +102,8 @@ plugin_manager install_bundle，target 指向本仓库的绝对路径
 
 **为什么不做事件级真合并？** 无 API（`mergeSession` / `importEvents` / `adoptEvents` 全零命中），子会话继承父会话 seq 空间且无重编号工具，手写重编号可能损坏会话文件。投入产出比差，已明确排除。
 
+**为什么把 `engines.dsh` 精确锁死？** 插件用的是 DSH 内部接口（Surface 层、`agent.inject()`、v4 消息格式），这些不是稳定公开 API。放宽成版本范围等于对没测过的版本做兼容承诺，而失效方式又是静默的（bundle 被跳过，只有 stderr 一行）。宁可精确锁死、升级时显式改一次，也不要假装兼容。
+
 ## 已验证的边界
 
 这些是实现时实测撞到的，不是推测：
@@ -107,7 +111,7 @@ plugin_manager install_bundle，target 指向本仓库的绝对路径
 | 项 | 结论 |
 |---|---|
 | 插件层能否发起 `surfaceOp: 'replace'` | ✅ 可以。提交成功、`replaceGeneration` +1、原事件仍在日志 |
-| 同区间二次 replace | ❌ 被拒（`start seq N not found in surface`） |
+| 同区间二次 replace | ❌ 被拒。插件先抛 `surface/range-absent`（`The selected range is no longer on the model surface…`）；即使绕过插件，DSH 底层也会拒绝 |
 | 替换 system head（node 0） | ❌ 被拒，受保护 |
 | v4 消息 `source.kind: 'plugin'` | ❌ 拒绝。必须用生产者自有 kind（本项目 `dsh-fork-merge`）；否则注入当下成功、下一轮模型请求才报错 |
 | `agent.inject()` 的粒度 | 只写 `agent/inbox/spliced`，下一个被接纳的 step 才成为 `user/message`。「注入成功」≠「格式合法」 |
@@ -120,12 +124,12 @@ plugin_manager install_bundle，target 指向本仓库的绝对路径
 ```bash
 git clone https://github.com/V-dev-388/dsh-fork-merge.git
 cd dsh-fork-merge
-npm test          # 54 项，零第三方依赖（node --test）
+npm test          # 57 项，零第三方依赖（node --test）
 node --check index.js
 ```
 
 - **Host-only、零运行时依赖**：只用 Node 内置模块和公开 Host 服务，不 import 任何第三方包。
-- 测试覆盖：证据投影与路径过滤、收束包规范化与按节预算渲染、过期检测、投递幂等与撤回、Surface replace 的四道校验、L2 冲突闸门、以及带假 Host context 的完整命令流程。
+- 测试覆盖：证据投影与路径过滤、收束包规范化与按节预算渲染、过期检测、投递幂等与撤回、Surface replace 的区间解析与 system head 保护、L2 冲突闸门与裁决结果投递、以及带假 Host context 的完整命令流程（含 `/merge-replace` 端到端）。
 
 源码结构：
 
