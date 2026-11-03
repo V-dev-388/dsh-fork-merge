@@ -12,6 +12,8 @@
   },
   "files": [
     "README.md",
+    "README.en.md",
+    "LICENSE",
     "cordis.patch.yml",
     "icon.svg",
     "index.js",
