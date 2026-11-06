@@ -1,6 +1,6 @@
 {
   "name": "dsh-fork-merge",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "DSH (DeepSeek Harness) plugin that turns a forked session's work into a reviewed merge packet, injects it back into the parent session after human confirmation, and can replace model-visible history ranges.",
@@ -23,7 +23,7 @@
   ],
   "engines": {
     "node": ">=22.19.0",
-    "dsh": "0.2.1-rc.5"
+    "dsh": ">=0.2.1-rc.5 <0.3.0"
   },
   "dsh": {
     "bundle": {

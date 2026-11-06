@@ -62,7 +62,7 @@ DSH Desktop 支持会话分叉：从一个对话分出两条，各自往下跑�
 
 ## 安装
 
-要求：**Web 或 Desktop profile**、DSH `0.2.1-rc.5`、Node `>=22.19.0`、pnpm。
+要求：**Web 或 Desktop profile**、DSH `>=0.2.1-rc.5 <0.3.0`（当前实测 0.2.1-rc.5 与 0.2.2-rc.1）、Node `>=22.19.0`、pnpm。
 
 > ⚠️ **必须用 Web / Desktop profile。** 插件依赖 `sessionController` 服务，而它由 `dsh-web-app` 提供；`headless` / `acp` / `sdk` 等 profile 没有这个服务。Cordis 的 `inject` 不满足时插件**不激活也不报错**——装完你会看不到任何 `/merge*` 命令，且没有任何错误提示。
 
@@ -81,7 +81,9 @@ dsh plugin --profile <你的 profile 名> add /绝对路径/dsh-fork-merge
 plugin_manager install_bundle，target 指向本仓库的绝对路径
 ```
 
-**升级 / 换机**：`engines.dsh` 是**精确锁**（当前 `0.2.1-rc.5`）。DSH 升级后这个插件会**被动失效**——bundle 被跳过，只在启动时往 stderr 打一行 `skippedBundles`，GUI 里看不到任何提示。届时改 `package.json` 的 `engines.dsh` 与 app 版本严格一致再重新安装；若确认兼容，也可用 `dsh plugin allow-version` 给这个精确版本对开豁免。
+**升级 / 换机**：`engines.dsh` 声明为 `>=0.2.1-rc.5 <0.3.0`，覆盖 0.2.x 全系（含 rc）。**0.3.0 及以后会被拒绝**，因为插件用的是 DSH 内部接口，跨 minor 版本不保证兼容。
+
+> ⚠️ **失效是静默的**：版本不满足时 DSH 会跳过整个 bundle，只在启动日志里留一行 `skippedBundles`，GUI 里没有任何提示——表现为「插件突然消失了」。若确认新版本兼容，改 `package.json` 的 `engines.dsh` 再重新安装；或用 `dsh plugin allow-version` 给具体版本对开豁免。
 
 ## 配置
 
@@ -102,7 +104,7 @@ plugin_manager install_bundle，target 指向本仓库的绝对路径
 
 **为什么不做事件级真合并？** 无 API（`mergeSession` / `importEvents` / `adoptEvents` 全零命中），子会话继承父会话 seq 空间且无重编号工具，手写重编号可能损坏会话文件。投入产出比差，已明确排除。
 
-**为什么把 `engines.dsh` 精确锁死？** 插件用的是 DSH 内部接口（Surface 层、`agent.inject()`、v4 消息格式），这些不是稳定公开 API。放宽成版本范围等于对没测过的版本做兼容承诺，而失效方式又是静默的（bundle 被跳过，只有 stderr 一行）。宁可精确锁死、升级时显式改一次，也不要假装兼容。
+**为什么锁 minor 而不锁精确版本？** 插件用的是 DSH 内部接口（Surface 层、`agent.inject()`、v4 消息格式），这些不是稳定公开 API，跨 minor 版本（0.2 → 0.3）不保证兼容，所以上界锁在 `<0.3.0`。但锁死到精确 patch 版本代价太大：DSH 每发一个 rc 插件就静默失效一次，而失效时 GUI 毫无提示——第一版锁死 `0.2.1-rc.5`，DSH 升到 `0.2.2-rc.1` 后插件就整个消失了。锁 minor 是「兼容承诺」与「升级韧性」之间的平衡点。
 
 ## 已验证的边界
 

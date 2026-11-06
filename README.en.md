@@ -62,7 +62,7 @@ Packets are stored in `<workspace>/.dsh/merge-packets/<request-id>/`:
 
 ## Install
 
-Requirements: a **Web or Desktop profile**, DSH `0.2.1-rc.5`, Node `>=22.19.0`, pnpm.
+Requirements: a **Web or Desktop profile**, DSH `>=0.2.1-rc.5 <0.3.0` (tested on 0.2.1-rc.5 and 0.2.2-rc.1), Node `>=22.19.0`, pnpm.
 
 > ⚠️ **Web / Desktop profile is required.** The plugin depends on the `sessionController` service, which `dsh-web-app` provides; `headless` / `acp` / `sdk` profiles do not have it. When a Cordis `inject` is unsatisfied the plugin **neither activates nor reports an error** — after installing you would see no `/merge*` commands at all, with no diagnostic.
 
@@ -81,7 +81,9 @@ dsh plugin --profile <your-profile> add /absolute/path/to/dsh-fork-merge
 plugin_manager install_bundle, target = absolute path to this checkout
 ```
 
-**Upgrading / moving machines**: `engines.dsh` is an **exact pin** (currently `0.2.1-rc.5`). After a DSH upgrade this plugin **fails passively** — the bundle is skipped and only one `skippedBundles` line reaches stderr, with nothing shown in the GUI. At that point set `engines.dsh` in `package.json` to exactly the running app version and reinstall; if you have confirmed compatibility you can instead grant an exemption for that exact version pair with `dsh plugin allow-version`.
+**Upgrading / moving machines**: `engines.dsh` declares `>=0.2.1-rc.5 <0.3.0`, covering all of 0.2.x (including RCs). **0.3.0 and later are refused**, because the plugin uses DSH internals that are not guaranteed across a minor bump.
+
+> ⚠️ **The failure is silent**: on a version mismatch DSH skips the whole bundle and leaves one `skippedBundles` line in the startup log — nothing appears in the GUI. The symptom is "the plugin just disappeared". If you have confirmed the new version is compatible, edit `engines.dsh` in `package.json` and reinstall; or grant an exemption for the exact version pair with `dsh plugin allow-version`.
 
 ## Configuration
 
@@ -102,7 +104,7 @@ Conventions worth knowing:
 
 **Why no event-level true merge?** There is no API (`mergeSession` / `importEvents` / `adoptEvents` all have zero hits), fork children inherit the parent's seq space with no renumbering utility, and hand-rolled renumbering risks corrupting session files. Poor return on effort; explicitly out of scope.
 
-**Why is `engines.dsh` pinned exactly?** The plugin uses DSH internals (the Surface layer, `agent.inject()`, the v4 message format), which are not a stable public API. Widening it to a range would promise compatibility with versions nobody tested — and the failure mode is silent (the bundle is skipped, with one stderr line). An exact pin plus one explicit edit per upgrade beats pretending to be compatible.
+**Why pin the minor instead of the exact version?** The plugin uses DSH internals (the Surface layer, `agent.inject()`, the v4 message format), which are not a stable public API and are not guaranteed across a minor bump (0.2 -> 0.3), hence the `<0.3.0` ceiling. But pinning the exact patch is too costly: every DSH RC release would silently disable the plugin, with no GUI signal at all — the first version pinned `0.2.1-rc.5`, and when DSH moved to `0.2.2-rc.1` the plugin simply vanished. Pinning the minor is the balance between a compatibility promise and upgrade resilience.
 
 ## Verified boundaries
 
