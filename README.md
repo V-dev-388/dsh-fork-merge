@@ -126,7 +126,7 @@ plugin_manager install_bundle，target 指向本仓库的绝对路径
 ```bash
 git clone https://github.com/V-dev-388/dsh-fork-merge.git
 cd dsh-fork-merge
-npm test          # 57 项，零第三方依赖（node --test）
+npm test          # 60 项，零第三方依赖（node --test）
 node --check index.js
 ```
 

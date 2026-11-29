@@ -126,7 +126,7 @@ These were established by testing against a running DSH, not inferred:
 ```bash
 git clone https://github.com/V-dev-388/dsh-fork-merge.git
 cd dsh-fork-merge
-npm test          # 57 tests, zero third-party dependencies (node --test)
+npm test          # 60 tests, zero third-party dependencies (node --test)
 node --check index.js
 ```
 
